@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- **Security (documentation):** the installation guide's firewall did not block traffic between two test VMs.
+  If you installed from it, repeat step 4: it adds a `bridge` family table.
+
 ## 0.2.1 (2026-12-22)
 - Documentation: installation guide for coding agents, security warning, client examples.
 

@@ -15,6 +15,8 @@ the unprivileged account the server runs as, and the host firewall.
 - **Projects are not isolated from each other.** A caller names its project; there are no identities.
 - **Network isolation is the host's job** (see [DEPLOYMENT.md](DEPLOYMENT.md)); the server sets no
   firewall rules. Forwarded SSH ports are reachable by anyone who reaches `publish_address`.
+- **VMs on one bridge reach each other** unless the host drops it in the nftables `bridge` family; a rule in
+  the `inet` forward hook does not see that traffic. The [installation guide](INSTALL-FOR-AI.md) has both.
 - With `qemu:///session`, QEMU processes get no per-VM AppArmor profile.
 - The disk limit counts provisioned sizes; it is checked before creating VMs and snapshots, not while a
   snapshotted disk keeps growing.

@@ -59,7 +59,9 @@ ip -4 -br addr show virbr-lwm                 # ... 192.168.150.1/24
 ```
 
 ## 4. Firewall — ASK HUMAN (sudo, firewall)
-Without this, test VMs reach the LAN and every service on this host. The rules touch only `virbr-lwm`.
+Without this, test VMs reach the LAN, every service on this host and each other. The rules touch only
+`virbr-lwm`. Traffic between two VMs is switched by the bridge and never reaches the `inet` forward hook
+(unless `br_netfilter` is loaded), so the second table, in the `bridge` family, is what separates them.
 Other firewalls on the host (ufw, Docker) can still block guest traffic; report that rather than changing them.
 ```sh
 sudo tee /etc/lwm-guard.nft >/dev/null <<'NFT'
@@ -84,6 +86,14 @@ table inet lwm_guard {
     iifname "virbr-lwm" ip daddr @private4 drop
   }
 }
+table bridge lwm_guard
+delete table bridge lwm_guard
+table bridge lwm_guard {
+  chain forward {
+    type filter hook forward priority 0; policy accept;
+    meta ibrname "virbr-lwm" drop
+  }
+}
 NFT
 sudo tee /etc/systemd/system/lwm-guard.service >/dev/null <<'UNIT'
 [Unit]
@@ -94,14 +104,17 @@ Before=libvirtd.service
 Type=oneshot
 ExecStart=/usr/sbin/nft -f /etc/lwm-guard.nft
 ExecStop=/usr/sbin/nft delete table inet lwm_guard
+ExecStop=-/usr/sbin/nft delete table bridge lwm_guard
 RemainAfterExit=yes
 
 [Install]
 WantedBy=multi-user.target
 UNIT
 sudo nft -c -f /etc/lwm-guard.nft             # no output
-sudo systemctl daemon-reload && sudo systemctl enable --now lwm-guard
+sudo systemctl daemon-reload && sudo systemctl enable lwm-guard
+sudo systemctl restart lwm-guard               # also loads changed rules
 sudo nft list table inet lwm_guard | grep -c virbr-lwm     # 7 or more
+sudo nft list table bridge lwm_guard | grep -c ibrname     # 1
 ```
 
 ## 5. Bridge access — ASK HUMAN (sudo, setuid program)
