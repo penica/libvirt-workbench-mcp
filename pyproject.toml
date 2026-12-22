@@ -1,0 +1,35 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "libvirt-workbench-mcp"
+dynamic = ["version"]
+description = "MCP server that gives coding agents disposable KVM test VMs through libvirt, inside a configurable policy"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = ["mcp>=2,<3", "httpx>=0.27", "pycdlib>=1.14"]
+
+[project.urls]
+Homepage = "https://github.com/penica/libvirt-workbench-mcp"
+
+[project.scripts]
+libvirt-workbench-mcp = "libvirt_workbench_mcp.__main__:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff"]
+
+[tool.hatch.version]
+path = "src/libvirt_workbench_mcp/__init__.py"
+
+[tool.pytest.ini_options]
+testpaths = ["tests/unit"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]

@@ -1,0 +1,39 @@
+# libvirt-workbench-mcp configuration. Each key can also be set as LWM_<KEY> (lists: comma separated).
+transport = "http"
+host = "127.0.0.1"
+port = 9310
+# auth_token = ""                 # if set, clients send "Authorization: Bearer <token>"
+
+api_enabled = false               # portal API under /api/v1 (docs/PORTAL-INTERFACE.md)
+
+uri = "qemu:///session"
+virt_type = "kvm"
+# storage_dir = "/var/lib/lwm/data"  # default: ~/.local/share/libvirt-workbench-mcp
+default_image = "ubuntu-26.04"
+# [images] at the end of this file replaces the built-in list
+
+bridge = "virbr0"                 # existing bridge; in a session, allow it in /etc/qemu/bridge.conf
+subnet = "192.168.122.0/24"
+address_start = 200               # static guest addresses: MUST be outside the network's DHCP range
+                                  # (libvirt's own 'default' network uses all of it: use another one)
+address_end = 250
+publish_address = ""              # e.g. an address agents can reach; SSH to guests is forwarded there
+forward_port_start = 22200
+forward_port_end = 22299
+
+project_roots = []                # if set, a project must be a folder under one of these
+share_roots = []                  # <root>/<project>/vm-share: files for vm_copy_in and vm_copy_out
+
+default_cpus = 2
+max_cpus = 4
+default_memory = "2g"
+max_memory = "8g"
+default_disk = "15g"
+max_disk = "60g"
+max_vms = 10
+max_total_memory = "16g"
+max_total_disk = "100g"
+max_snapshots = 5
+
+cleanup_max_age = ""              # e.g. "7d"; empty: no automatic clean-up
+cleanup_interval = "1h"
