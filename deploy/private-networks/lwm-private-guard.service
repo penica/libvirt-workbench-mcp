@@ -1,0 +1,14 @@
+[Unit]
+Description=Private bridges of libvirt-workbench-mcp lead nowhere
+Before=libvirtd.service
+After=nftables.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/lwm-private-guard.nft
+ExecStop=/usr/sbin/nft delete table bridge lwm_private
+ExecStop=/usr/sbin/nft delete table inet lwm_private
+
+[Install]
+WantedBy=multi-user.target

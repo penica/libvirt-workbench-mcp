@@ -45,8 +45,8 @@ def _flag(request: Request, name: str) -> bool:
     return raw == "true"
 
 
-async def _snapshot_name(request: Request) -> str:
-    """The body {"name": "..."}. A JSON content type keeps other web pages from sending it."""
+async def _body(request: Request, **types) -> list:
+    """The JSON body with exactly these fields. The content type keeps other web pages from sending it."""
     if request.headers.get("content-type", "").split(";")[0].strip() != "application/json":
         raise ValueError("the content type must be application/json")
     raw = bytearray()
@@ -55,9 +55,15 @@ async def _snapshot_name(request: Request) -> str:
         if len(raw) > MAX_BODY:
             raise ValueError("request body is too large")
     body = json.loads(raw)
-    if not isinstance(body, dict) or set(body) != {"name"} or not isinstance(body["name"], str):
-        raise ValueError('the body must be {"name": "..."}')
-    return body["name"]
+    # type(), not isinstance: true is not a number
+    if (
+        not isinstance(body, dict)
+        or set(body) != set(types)
+        or any(type(body[key]) not in kinds for key, kinds in types.items())
+    ):
+        fields = ", ".join(types)
+        raise ValueError(f"the body must be a JSON object with: {fields}")
+    return [body[key] for key in types]
 
 
 def create_api(wb: Workbench, security: TransportSecuritySettings) -> Starlette:
@@ -126,16 +132,28 @@ def create_api(wb: Workbench, security: TransportSecuritySettings) -> Starlette:
         return await answer(ident)
 
     async def snapshot(request):
-        name = await _snapshot_name(request)
+        name = (await _body(request, name=(str,)))[0]
         ident = request.path_params["ident"]
         await wb.snapshot_create(ident, name)
         return {"id": ident, "snapshot": name}
 
     async def revert(request):
-        name = await _snapshot_name(request)
+        name = (await _body(request, name=(str,)))[0]
         ident = request.path_params["ident"]
         await wb.snapshot_revert(ident, name)
         return await answer(ident)
+
+    async def extend(request):
+        hours, reason = await _body(request, hours=(int, float), reason=(str,))
+        ident = request.path_params["ident"]
+        result = await wb.extend(ident, hours, reason)
+        return {"id": ident, "extended_until": result["extended_until"]}
+
+    async def keep(request):
+        value = (await _body(request, keep=(bool,)))[0]
+        ident = request.path_params["ident"]
+        await wb.set_keep(ident, value)
+        return {"id": ident, "keep": value}
 
     async def remove(request):
         ident = request.path_params["ident"]
@@ -153,6 +171,8 @@ def create_api(wb: Workbench, security: TransportSecuritySettings) -> Starlette:
         "reset": reset,
         "snapshot": snapshot,
         "revert": revert,
+        "extend": extend,
+        "keep": keep,
     }
     routes = [
         route("/info", "GET", info),

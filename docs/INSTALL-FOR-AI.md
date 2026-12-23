@@ -59,9 +59,7 @@ ip -4 -br addr show virbr-lwm                 # ... 192.168.150.1/24
 ```
 
 ## 4. Firewall — ASK HUMAN (sudo, firewall)
-Without this, test VMs reach the LAN, every service on this host and each other. The rules touch only
-`virbr-lwm`. Traffic between two VMs is switched by the bridge and never reaches the `inet` forward hook
-(unless `br_netfilter` is loaded), so the second table, in the `bridge` family, is what separates them.
+Without this, test VMs reach the LAN and every service on this host. The rules touch only `virbr-lwm`.
 Other firewalls on the host (ufw, Docker) can still block guest traffic; report that rather than changing them.
 ```sh
 sudo tee /etc/lwm-guard.nft >/dev/null <<'NFT'
@@ -86,6 +84,7 @@ table inet lwm_guard {
     iifname "virbr-lwm" ip daddr @private4 drop
   }
 }
+# VM to VM is switched by the bridge and never reaches the inet hooks above (br_netfilter is not loaded)
 table bridge lwm_guard
 delete table bridge lwm_guard
 table bridge lwm_guard {
@@ -111,10 +110,9 @@ RemainAfterExit=yes
 WantedBy=multi-user.target
 UNIT
 sudo nft -c -f /etc/lwm-guard.nft             # no output
-sudo systemctl daemon-reload && sudo systemctl enable lwm-guard
-sudo systemctl restart lwm-guard               # also loads changed rules
+sudo systemctl daemon-reload && sudo systemctl enable lwm-guard && sudo systemctl restart lwm-guard
 sudo nft list table inet lwm_guard | grep -c virbr-lwm     # 7 or more
-sudo nft list table bridge lwm_guard | grep -c ibrname     # 1
+sudo nft list table bridge lwm_guard | grep -c virbr-lwm   # 1: VMs cannot reach each other
 ```
 
 ## 5. Bridge access — ASK HUMAN (sudo, setuid program)
@@ -153,7 +151,7 @@ address_start = 10          # keep outside the DHCP range (.100-.199)
 address_end = 99
 max_total_disk = "40g"      # fit this to the free space
 max_total_memory = "8g"     # fit this to the host
-cleanup_max_age = "7d"
+idle_cleanup = true         # idle: shut down after 2h, delete after 3 days; keep=true prevents deletion
 TOML
 ```
 All keys: [CONFIGURATION.md](CONFIGURATION.md). Keep an existing file unless the human wants it replaced.
@@ -206,6 +204,17 @@ Use one of the examples under [Connect a client](../README.md#connect-a-client) 
 `http://127.0.0.1:9310/mcp`. Then, through the client: `version`, `image_add` (`ubuntu-26.04`, a download of
 about 1 GB), `vm_create` with `project` set, `vm_exec` with `["apt-get", "update"]` (proves network and DNS),
 and `vm_delete`.
+
+## Private networks between VMs — ASK HUMAN (sudo, bridges, firewall)
+Only on request: `vm_create private_network=true` then joins VMs of one project on a bridge of their own.
+Needs step 5. From a checkout of the project, on the host:
+```sh
+deploy/private-networks/install.sh 4          # 4 lines "virbr-lwpN ready"; safe to run again
+sudo nft list table bridge lwm_private | grep -c virbr-lwp   # 2
+sudo nft list table inet lwm_private | grep -c virbr-lwp     # 11
+```
+Add `private_bridges = ["virbr-lwp0", "virbr-lwp1", "virbr-lwp2", "virbr-lwp3"]` to the configuration (step 7)
+and restart the server (step 8). Details: [CONFIGURATION.md](CONFIGURATION.md#private-networks).
 
 ## Access from other machines — ASK HUMAN
 Only on request. It needs `host` set to one private address (not `0.0.0.0`), a firewall that limits port 9310,

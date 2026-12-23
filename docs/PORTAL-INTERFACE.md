@@ -11,11 +11,15 @@ the MCP tools. Errors: HTTP status and `{"error": {"code": "...", "message": "..
 - `GET /api/v1/vms[?project=<p>]`: `{"vms": [...]}`. Each entry: `id` (the name), `name`, `project`, `image`,
   `state` (`running`, `stopped`, `paused`, `stopping`, or libvirt's word), `exit_code` and `started` (always
   null), `created` (RFC 3339), `ports` (the forwarded SSH port: `host_ip`, `host_port`, `container_port` 22,
-  `protocol`), `gpu` (false), `disk_bytes` (space the disk takes, snapshots included), `keep`, `cpus`,
+  `protocol`), `last_activity` (RFC 3339), `last_action`, `idle_seconds`, `extended_until`,
+  `extend_reason`, `load` (`cpu_percent`, `net_bytes_per_second`, or null), `stop_at`, `delete_at` (earliest times; null where nothing is due), `gpu` (false), `disk_bytes` (space the disks take, snapshots included), `keep`, `cpus`,
   `memory_bytes`, `address`, `snapshots` (names).
 - `GET /api/v1/vms/{id}/console?tail=200`: `{"logs": "..."}`.
 
 ## Control
+- `POST /api/v1/vms/{id}/extend` with `{"hours": 4, "reason": "..."}`: postpone the idle shutdown;
+  answers `{"id", "extended_until"}`.
+- `POST /api/v1/vms/{id}/keep` with `{"keep": true}`: protect from deletion; answers `{"id", "keep"}`.
 - `POST /api/v1/vms/{id}/start`, `.../reboot`, `.../reset`: return at once, without waiting for the guest.
   `reset` discards the disk and all snapshots.
 - `POST /api/v1/vms/{id}/stop?timeout=10&force=false`: powered off after `timeout` seconds (at most 45).

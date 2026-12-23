@@ -124,11 +124,11 @@ def test_image_download_is_verified(config, monkeypatch, good):
 
 def test_tools_and_errors(config, wb: Workbench):
     mcp = server.create_server(config, wb)
-    assert len(asyncio.run(mcp.list_tools())) == 20
-    assert "0.2.1" in str(asyncio.run(mcp.call_tool("version", {})))
+    assert len(asyncio.run(mcp.list_tools())) == 21
+    assert "0.6.0" in str(asyncio.run(mcp.call_tool("version", {})))
     assert server.security_settings(config).allowed_hosts == [
         "127.0.0.1:9310",
-        "192.0.2.1:9310",
+        "192.0.3.0:9310",
         "localhost:9310",
     ]
 
@@ -145,3 +145,28 @@ def test_bearer_auth():
             assert (await client.get("/", headers={"Authorization": "Bearer t"})).status_code == 200
 
     asyncio.run(go())
+
+
+def test_network_config_private_interface():
+    plain = json.loads(cloudinit.network_config(mac="a", address="1/24", gateway="g", dns=["g"]))
+    assert list(plain["ethernets"]) == ["lan"]
+    both = json.loads(
+        cloudinit.network_config(mac="a", address="1/24", gateway="g", dns=["g"], private=("b", "2/24"))
+    )
+    private = both["ethernets"]["private0"]
+    assert private["addresses"] == ["2/24"] and private["link-local"] == [] and private["optional"]
+    assert "routes" not in private and "nameservers" not in private
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"private_subnet": "192.168.150.0/24"},
+        {"private_bridges": ["virbr-lwm"]},
+        {"private_bridges": ["a", "a"]},
+        {"private_bridges": ["a b"]},
+    ],
+)
+def test_private_network_config_refused(values):
+    with pytest.raises(ValueError):
+        Config(**values)

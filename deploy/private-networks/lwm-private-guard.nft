@@ -1,0 +1,37 @@
+# Private bridges of libvirt-workbench-mcp (virbr-lwp0..8): frames go between their VMs and nowhere else.
+# Installed to /etc/lwm-private-guard.nft by install.sh, loaded by lwm-private-guard.service.
+
+# The host: in the bridge family these hooks see every frame between a bridge and the host, ARP included.
+table bridge lwm_private
+delete table bridge lwm_private
+table bridge lwm_private {
+  chain input {
+    type filter hook input priority 0; policy accept;
+    meta ibrname "virbr-lwp*" drop
+  }
+  chain output {
+    type filter hook output priority 0; policy accept;
+    meta obrname "virbr-lwp*" drop
+  }
+}
+
+# Routing to and from every other interface. The accepts matter only if br_netfilter is loaded, which shows
+# the frames between two VMs of one bridge here as well.
+table inet lwm_private
+delete table inet lwm_private
+table inet lwm_private {
+  chain forward {
+    type filter hook forward priority 0; policy accept;
+    iifname "virbr-lwp0" oifname "virbr-lwp0" accept
+    iifname "virbr-lwp1" oifname "virbr-lwp1" accept
+    iifname "virbr-lwp2" oifname "virbr-lwp2" accept
+    iifname "virbr-lwp3" oifname "virbr-lwp3" accept
+    iifname "virbr-lwp4" oifname "virbr-lwp4" accept
+    iifname "virbr-lwp5" oifname "virbr-lwp5" accept
+    iifname "virbr-lwp6" oifname "virbr-lwp6" accept
+    iifname "virbr-lwp7" oifname "virbr-lwp7" accept
+    iifname "virbr-lwp8" oifname "virbr-lwp8" accept
+    iifname "virbr-lwp*" drop
+    oifname "virbr-lwp*" drop
+  }
+}

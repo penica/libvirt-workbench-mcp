@@ -12,14 +12,19 @@ virt_type = "kvm"
 default_image = "ubuntu-26.04"
 # [images] at the end of this file replaces the built-in list
 
-bridge = "virbr0"                 # existing bridge; in a session, allow it in /etc/qemu/bridge.conf
-subnet = "192.168.122.0/24"
-address_start = 200               # static guest addresses: MUST be outside the network's DHCP range
+bridge = "virbr-lwm"              # existing bridge; in a session, allow it in /etc/qemu/bridge.conf
+subnet = "192.168.150.0/24"
+address_start = 10                # static guest addresses: MUST be outside the network's DHCP range
                                   # (libvirt's own 'default' network uses all of it: use another one)
-address_end = 250
+address_end = 99
 publish_address = ""              # e.g. an address agents can reach; SSH to guests is forwarded there
 forward_port_start = 22200
 forward_port_end = 22299
+
+# Private networks between the VMs of one project (vm_create private_network=true). The bridges are made once
+# with deploy/private-networks/install.sh; without them the option is refused
+# private_bridges = ["virbr-lwp0", "virbr-lwp1", "virbr-lwp2", "virbr-lwp3"]
+# private_subnet = "10.231.0.0/24"
 
 project_roots = []                # if set, a project must be a folder under one of these
 share_roots = []                  # <root>/<project>/vm-share: files for vm_copy_in and vm_copy_out
@@ -30,10 +35,15 @@ default_memory = "2g"
 max_memory = "8g"
 default_disk = "15g"
 max_disk = "60g"
+max_extra_disk = "20g"             # vm_create extra_disk: a blank second disk
 max_vms = 10
 max_total_memory = "16g"
 max_total_disk = "100g"
 max_snapshots = 5
 
-cleanup_max_age = ""              # e.g. "7d"; empty: no automatic clean-up
-cleanup_interval = "1h"
+idle_cleanup = false              # shut down, later delete, VMs that are not used (docs/CONFIGURATION.md)
+idle_notify_after = "1h"          # running: notice, then shutdown (keep VMs too)
+idle_stop_after = "2h"
+idle_delete_notify_after = "2d"   # stopped: notice, then deletion (never keep VMs)
+idle_delete_after = "3d"
+notify_dir = ""                   # folder for notices as JSON files; empty: log only

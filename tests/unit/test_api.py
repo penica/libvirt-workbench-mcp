@@ -37,7 +37,7 @@ def test_list_with_foreign_domain(call, host, vm):
     first, second = call("GET", "/api/v1/vms").json()["vms"]
     assert (first["id"], first["project"], first["state"]) == ("t1", "demo", "running")
     assert first["ports"] == [
-        {"host_ip": "192.0.2.1", "host_port": 22200, "container_port": 22, "protocol": "tcp"}
+        {"host_ip": "192.0.3.0", "host_port": 22200, "container_port": 22, "protocol": "tcp"}
     ]
     assert (second["project"], second["ports"], second["disk_bytes"]) == (None, [], None)
     assert [v["id"] for v in call("GET", "/api/v1/vms?project=demo").json()["vms"]] == ["t1"]
@@ -74,9 +74,23 @@ def test_errors(call, vm):
     assert call("GET", "/api/v1/vms", host="evil.example").json()["error"]["code"] == "forbidden"
 
 
+def test_extend_and_keep(call, vm):
+    def post(action, body):
+        return call("POST", f"/api/v1/vms/t1/{action}", json=body)
+
+    until = post("extend", {"hours": 2, "reason": "test run"}).json()["extended_until"]
+    assert post("keep", {"keep": True}).json() == {"id": "t1", "keep": True}
+    [entry] = call("GET", "/api/v1/vms").json()["vms"]
+    assert (entry["keep"], entry["extended_until"], entry["extend_reason"]) == (True, until, "test run")
+    assert entry["last_action"] == "vm_set_keep"
+    for action, body in (("extend", {"hours": True, "reason": "x"}), ("keep", {"keep": 1})):
+        assert post(action, body).status_code == 400
+    assert post("extend", {"hours": 100, "reason": "x"}).status_code == 403
+
+
 def test_off_by_default_and_token(call, config):
     config.api_token = "secret"
     assert call("GET", "/api/v1/info").status_code == 401
-    assert call("GET", "/api/v1/info", token="secret").json()["version"] == "0.2.1"
+    assert call("GET", "/api/v1/info", token="secret").json()["version"] == "0.6.0"
     config.api_enabled = False
     assert call("GET", "/api/v1/info").status_code == 404

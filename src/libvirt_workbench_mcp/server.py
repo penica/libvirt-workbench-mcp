@@ -30,8 +30,10 @@ def instructions(config: Config) -> str:
         f"{config.max_memory}, {config.max_disk}. Pass your SSH public key in ssh_keys to log in yourself. "
         + (f"Files are exchanged through {share}. " if share else "")
         + (
-            f"VMs without keep=true are deleted after {config.cleanup_max_age}. "
-            if config.cleanup_max_age
+            f"A running VM that is idle is shut down after {config.idle_stop_after} (keep=true too; "
+            f"vm_extend postpones it); a stopped VM without keep=true is deleted after "
+            f"{config.idle_delete_after} idle. The project lead is told first. "
+            if config.idle_cleanup
             else ""
         )
         + "Delete VMs you no longer need."
@@ -84,12 +86,19 @@ def create_server(config: Config, workbench: Workbench | None = None) -> MCPServ
         packages: list[str] | None = None,
         keep: bool = False,
         wait: bool = True,
+        private_network: bool = False,
+        extra_disk: str | None = None,
     ) -> dict:
         """Create and start a VM from a base image.
 
         ssh_keys: public keys allowed to log in as 'user' (sudo without password), and as root with
         root_login=true. packages are installed by cloud-init on first boot. wait=true returns when the VM
-        is reachable and cloud-init has finished. keep=true protects it from clean-up.
+        is reachable and cloud-init has finished. keep=true protects it from deletion by clean-up.
+        private_network=true adds a second interface, private0, on a network that only the VMs of this project
+        created with it share: no route to the host, the LAN, the internet or other VMs. The result gives this
+        VM's address there. It cannot be added to or removed from an existing VM.
+        extra_disk (for example "4g") adds a second, blank and unformatted disk; in the guest it is
+        /dev/disk/by-id/virtio-lwm-extra. It is part of snapshots, and vm_reset makes it blank again.
         The result says how to reach it over SSH.
         """
         return await wb.create(
@@ -105,6 +114,8 @@ def create_server(config: Config, workbench: Workbench | None = None) -> MCPServ
             packages=packages,
             keep=keep,
             wait=wait,
+            private_network=private_network,
+            extra_disk=extra_disk,
         )
 
     @tool
@@ -143,8 +154,13 @@ def create_server(config: Config, workbench: Workbench | None = None) -> MCPServ
         return await wb.reset(vm, wait)
 
     @tool
+    async def vm_extend(vm: str, hours: float, reason: str) -> dict:
+        """Postpone the idle shutdown of a VM until 'hours' (at most 24) from now; call again to renew."""
+        return await wb.extend(vm, hours, reason)
+
+    @tool
     async def vm_set_keep(vm: str, keep: bool) -> dict:
-        """Protect a VM from clean-up, or stop protecting it."""
+        """Protect a VM from deletion by clean-up, or stop protecting it. It does not prevent a shutdown."""
         return await wb.set_keep(vm, keep)
 
     @tool
@@ -194,7 +210,8 @@ def create_server(config: Config, workbench: Workbench | None = None) -> MCPServ
 
     @tool
     async def prune(project: str | None = None, older_than: str = "0s", dry_run: bool = True) -> dict:
-        """Delete VMs not marked keep. Only lists them unless dry_run=false. older_than: e.g. "12h", "7d"."""
+        """Delete VMs not marked keep. Only lists them unless dry_run=false. older_than: unused for at
+        least this long, e.g. "12h", "7d"."""
         return await wb.prune(project, older_than, dry_run)
 
     return server
@@ -248,20 +265,22 @@ def http_app(config: Config, server: MCPServer, wb: Workbench):
 async def cleanup_loop(config: Config, wb: Workbench) -> None:
     while True:
         try:
-            log.info("clean-up: %s", await wb.prune(older_than=config.cleanup_max_age, dry_run=False))
+            await wb.sweep()
         except Exception:  # keep the loop alive whatever libvirt answers
             log.exception("clean-up failed")
-        await asyncio.sleep(parse_duration(config.cleanup_interval))
+        await asyncio.sleep(parse_duration(config.idle_check_interval))
 
 
 async def serve(config: Config) -> None:
     wb = Workbench(config)
     server = create_server(config, wb)
+    if config.cleanup_max_age or config.cleanup_interval:
+        log.warning("cleanup_max_age and cleanup_interval are no longer used; see idle_cleanup")
     try:
         await wb.restore_forwards()
     except WorkbenchError:
         log.exception("cannot restore SSH forwards")
-    cleaner = asyncio.create_task(cleanup_loop(config, wb)) if config.cleanup_max_age else None
+    cleaner = asyncio.create_task(cleanup_loop(config, wb)) if config.idle_cleanup else None
     try:
         if config.transport == "stdio":
             await server.run_stdio_async()

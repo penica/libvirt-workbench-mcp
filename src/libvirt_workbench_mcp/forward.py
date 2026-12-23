@@ -19,6 +19,13 @@ class Forwarder:
         self.address = address
         self._servers: dict[int, asyncio.Server] = {}
         self._writers: dict[int, set] = {}
+        self._seen: set[int] = set()  # ports connected to since used() was last asked
+
+    def used(self, port: int) -> bool:
+        """Whether a connection is open, or was since the last call."""
+        seen = port in self._seen or bool(self._writers.get(port))
+        self._seen.discard(port)
+        return seen
 
     async def open(self, port: int, host: str, target_port: int = 22) -> None:
         """Listen on port; raises OSError if it is taken."""
@@ -33,6 +40,7 @@ class Forwarder:
             except (OSError, TimeoutError):
                 writer.close()
                 return
+            self._seen.add(port)
             writers.update((writer, remote_writer))
             try:
                 await asyncio.gather(_pipe(reader, remote_writer), _pipe(remote_reader, writer))

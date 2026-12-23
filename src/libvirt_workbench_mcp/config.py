@@ -46,16 +46,20 @@ class Config:
     )
     default_image: str = "ubuntu-26.04"
     # Guest network: an existing bridge; the server assigns static addresses from the subnet
-    bridge: str = "virbr0"
-    subnet: str = "192.168.122.0/24"
+    bridge: str = "virbr-lwm"
+    subnet: str = "192.168.150.0/24"
     gateway: str = ""  # default: first address of the subnet
     dns: list[str] = dataclasses.field(default_factory=list)  # default: the gateway
-    address_start: int = 200
-    address_end: int = 250
+    address_start: int = 10
+    address_end: int = 99
     # SSH access from outside the guest network ("" = no forwarding)
     publish_address: str = ""
     forward_port_start: int = 22200
     forward_port_end: int = 22299
+    # Private networks between the VMs of one project (vm_create private_network=true): existing bridges with
+    # no address and no uplink, one per project at a time (deploy/private-networks/). Empty: refused
+    private_bridges: list[str] = dataclasses.field(default_factory=list)
+    private_subnet: str = "10.231.0.0/24"  # inside each network; all networks use it, they are separate
     # Projects and file exchange
     project_roots: list[str] = dataclasses.field(default_factory=list)  # empty: any project name
     share_roots: list[str] = dataclasses.field(default_factory=list)  # <root>/<project>/<share_subdir>
@@ -67,6 +71,7 @@ class Config:
     max_memory: str = "8g"
     default_disk: str = "15g"
     max_disk: str = "60g"
+    max_extra_disk: str = "20g"  # the optional blank second disk (vm_create extra_disk)
     max_vms: int = 10
     max_total_memory: str = "16g"  # of running VMs
     max_total_disk: str = "100g"  # provisioned disks, snapshots and base images
@@ -84,9 +89,24 @@ class Config:
     # Portal interface under /api/v1 (HTTP transport only); without api_token, auth_token applies to it
     api_enabled: bool = False
     api_token: str = ""
-    # Clean-up ("" = no automatic clean-up)
+    # Idle clean-up: notice, then stop a running VM (also keep=true); notice, then delete a stopped one
+    # (never keep=true). All times count from the last activity.
+    idle_cleanup: bool = False
+    idle_notify_after: str = "1h"
+    idle_stop_after: str = "2h"
+    idle_delete_notify_after: str = "2d"
+    idle_delete_after: str = "3d"
+    extend_max: str = "24h"  # vm_extend postpones a stop by at most this, per call
+    keep_reminder: str = "30d"  # "" = none
+    idle_check_interval: str = "5m"
+    # A sample is busy above either rate; this many busy samples in a row are activity
+    idle_cpu_percent: int = 2  # what the vCPUs ran, in percent of one CPU
+    idle_net_rate: str = "2k"  # bytes per second, in and out together
+    idle_busy_samples: int = 1
+    notify_dir: str = ""  # existing folder for notices as JSON files ("" = log only)
+    # No longer used; accepted so that old configuration files still load
     cleanup_max_age: str = ""
-    cleanup_interval: str = "1h"
+    cleanup_interval: str = ""
 
     def __post_init__(self) -> None:
         if self.virt_type not in ("kvm", "qemu"):
@@ -107,16 +127,38 @@ class Config:
             raise ValueError("address_start and address_end must be host numbers inside the subnet")
         if not 0 < self.forward_port_start <= self.forward_port_end < 65536:
             raise ValueError("invalid forward port range")
+        private = ipaddress.IPv4Network(self.private_subnet)
+        if private.overlaps(network) or private.prefixlen > 27:
+            raise ValueError("private_subnet must be /27 or larger and must not overlap subnet")
+        names = self.private_bridges
+        if len(set(names)) != len(names) or self.bridge in names:
+            raise ValueError("private_bridges must be different from each other and from bridge")
+        if not all(re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", n) and n.strip(".") for n in names):
+            raise ValueError("private_bridges must be interface names")
         if not 0 < self.default_cpus <= self.max_cpus:
             raise ValueError("need 0 < default_cpus <= max_cpus")
         for low, high in (("default_memory", "max_memory"), ("default_disk", "max_disk")):
             if not 0 < parse_bytes(getattr(self, low)) <= parse_bytes(getattr(self, high)):
                 raise ValueError(f"need 0 < {low} <= {high}")
-        for size in (self.max_total_memory, self.max_total_disk, self.max_output):
+        for size in (self.max_total_memory, self.max_total_disk, self.max_extra_disk, self.max_output):
             parse_bytes(size)
-        for duration in (self.boot_timeout, self.cleanup_max_age, self.cleanup_interval):
-            if duration:
-                parse_duration(duration)
+        parse_duration(self.boot_timeout)
+        if self.keep_reminder:
+            parse_duration(self.keep_reminder)
+        for first, second in (
+            ("idle_notify_after", "idle_stop_after"),
+            ("idle_delete_notify_after", "idle_delete_after"),
+        ):
+            if not 0 < parse_duration(getattr(self, first)) < parse_duration(getattr(self, second)):
+                raise ValueError(f"need 0 < {first} < {second}")
+        parse_duration(self.extend_max)
+        if parse_duration(self.idle_check_interval) < 1:
+            raise ValueError("idle_check_interval must be at least a second")
+        parse_bytes(self.idle_net_rate)
+        if self.idle_busy_samples < 1 or self.idle_cpu_percent < 1:
+            raise ValueError("idle_busy_samples and idle_cpu_percent must be at least 1")
+        if self.notify_dir and not os.path.isabs(self.notify_dir):
+            raise ValueError("notify_dir must be an absolute path")
 
 
 def _convert(field: dataclasses.Field, value: str):

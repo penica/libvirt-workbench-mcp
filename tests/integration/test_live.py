@@ -1,7 +1,7 @@
 """Against a deployed server: LWM_TEST_URL=http://host:9310/mcp uv run pytest tests/integration
 
-Creates one VM in the project given by LWM_TEST_PROJECT and deletes it again. The SSH login from this
-machine uses a key pair made for the test.
+Creates VMs in the project given by LWM_TEST_PROJECT (two at a time for the private network) and deletes them.
+The SSH login from this machine uses a key pair made for the test.
 """
 
 import asyncio
@@ -135,5 +135,38 @@ def test_package_test_vm(tmp_path):
                     assert probe["exit_code"] != 0, f"guest reaches {target}"
             finally:
                 await call("vm_delete", vm=vm)
+
+    asyncio.run(go())
+
+
+@pytest.mark.skipif(not os.environ.get("LWM_TEST_PRIVATE"), reason="set LWM_TEST_PRIVATE (bridges set up)")
+def test_private_network():
+    async def go():
+        async with Client(URL, read_timeout_seconds=1800) as client:
+
+            async def call(tool, **arguments):
+                result = await client.call_tool(tool, arguments)
+                text = result.content[0].text if result.content else ""
+                assert not result.is_error, text
+                return result.structured_content or json.loads(text)
+
+            async def run(vm, *command):
+                return (await call("vm_exec", vm=vm["name"], command=list(command)))["exit_code"]
+
+            await call("image_add", name="ubuntu-26.04")
+            vms = []
+            try:
+                for _ in range(2):
+                    vms.append(await call("vm_create", project=PROJECT, private_network=True))
+                server, client_vm = vms
+                address = server["private_network"]["address"]
+                assert await run(client_vm, "ping", "-c3", "-W2", address) == 0
+                probe = f"</dev/tcp/{address}/22"
+                assert await run(client_vm, "bash", "-c", probe) == 0  # TCP
+                # That interface leads nowhere else. (What the normal one reaches is the host firewall's job.)
+                assert await run(client_vm, "ping", "-c1", "-W2", "-I", "private0", "1.1.1.1") != 0
+            finally:
+                for vm in vms:
+                    await call("vm_delete", vm=vm["name"])
 
     asyncio.run(go())

@@ -52,13 +52,22 @@ pi mcp add libvirt-workbench --url http://127.0.0.1:9310/mcp
 
 ## Tools
 - VMs: `vm_create`, `vm_list`, `vm_info`, `vm_start`, `vm_stop`, `vm_reboot`, `vm_reset`, `vm_delete`,
-  `vm_set_keep`, `vm_console_log`
+  `vm_set_keep`, `vm_extend`, `vm_console_log`
 - Snapshots: `vm_snapshot_create`, `vm_snapshot_revert`, `vm_snapshot_delete`
 - In the guest: `vm_exec`, `vm_copy_in`, `vm_copy_out`
 - Other: `image_list`, `image_add`, `prune`, `version`
 
+With `idle_cleanup = true`, VMs that are not used are shut down and later deleted, after a notice;
+`vm_extend` postpones the shutdown and `keep=true` prevents deletion. See [what counts as activity](docs/CONFIGURATION.md#idle-clean-up).
+
 Typical use: `image_add` once, then `vm_create` with your SSH public key, `vm_snapshot_create`, test,
 `vm_snapshot_revert`, and `vm_delete` at the end.
+
+Tests that need a disk of their own (file systems, storage servers) add one with `extra_disk="4g"`: blank,
+at `/dev/disk/by-id/virtio-lwm-extra` in the guest.
+
+VMs of one project that need to talk to each other are created with `private_network=true`: an isolated
+[private network](docs/CONFIGURATION.md#private-networks), off until its bridges are set up on the host.
 
 ## Documentation
 - [Configuration](docs/CONFIGURATION.md), [sample file](config.example.toml)

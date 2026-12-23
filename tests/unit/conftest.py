@@ -1,4 +1,5 @@
 import itertools
+import json
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -23,6 +24,9 @@ class FakeHost:
         self.ssh_result = Result(0, "ok\n")
         self.boots = itertools.count(1)
         self.boot = 0
+        self.cpu_ns = 0
+        self.overhead_ns = 0
+        self.sysfs = None
 
     async def check(self, argv, **kwargs):
         self.commands.append(argv)
@@ -36,7 +40,20 @@ class FakeHost:
                 Path(argv[-2]).write_bytes(b"disk")
                 return ""
             return '{"format": "qcow2"}'
+        if argv[0] == "bridge":
+            return json.dumps([{"mac": mac, "ifname": "tap7", "master": argv[-1]} for mac in self.macs()])
         return self.virsh(*argv[3:])
+
+    def set_net(self, value):
+        self.net_bytes = value
+        (self.sysfs / "rx_bytes").write_text(f"{value}\n")
+        (self.sysfs / "tx_bytes").write_text("0\n")
+
+    def macs(self):
+        return [
+            ET.fromstring(d["xml"]).find("devices/interface/mac").get("address")
+            for d in self.domains.values()
+        ]
 
     def virsh(self, command, *args):
         if command == "list":
@@ -52,6 +69,9 @@ class FakeHost:
         if name not in self.domains:
             raise CommandError(f"failed to get domain '{name}'")
         vm = self.domains[name]
+        if command == "domstats":
+            stats = (f"cpu.time={self.cpu_ns + self.overhead_ns}", f"vcpu.0.time={self.cpu_ns}")
+            return "\n".join(("Domain: x", *stats))
         if command == "dumpxml":
             return vm["xml"]
         if command == "domstate":
@@ -91,8 +111,12 @@ class FakeHost:
 
 
 @pytest.fixture
-def host(monkeypatch):
+def host(monkeypatch, tmp_path):
     fake = FakeHost()
+    fake.sysfs = tmp_path / "sys" / "tap7" / "statistics"
+    fake.sysfs.mkdir(parents=True)
+    fake.set_net(0)
+    monkeypatch.setattr(ops, "SYSFS_NET", str(tmp_path / "sys"))
     monkeypatch.setattr(ops, "check", fake.check)
     monkeypatch.setattr(ops, "run", fake.run)
     return fake
@@ -102,6 +126,10 @@ class FakeForwarder:
     def __init__(self):
         self.ports: dict[int, str] = {}
         self.taken: set[int] = set()
+        self.connected: set[int] = set()
+
+    def used(self, port):
+        return port in self.connected
 
     async def open(self, port, host, target_port=22):
         if port in self.taken:
@@ -123,7 +151,7 @@ def config(tmp_path):
         storage_dir=str(tmp_path / "storage"),
         project_roots=[str(tmp_path / "projects")],
         share_roots=[str(tmp_path / "share")],
-        publish_address="192.0.2.1",
+        publish_address="192.0.3.0",
         max_total_disk="100g",
         max_total_memory="6g",
     )

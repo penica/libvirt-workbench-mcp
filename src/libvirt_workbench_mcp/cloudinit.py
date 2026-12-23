@@ -42,20 +42,27 @@ def user_data(
     return "#cloud-config\n" + json.dumps(data, indent=1) + "\n"
 
 
-def network_config(*, mac: str, address: str, gateway: str, dns: list[str]) -> str:
-    return json.dumps(
-        {
-            "version": 2,
-            "ethernets": {
-                "lan": {
-                    "match": {"macaddress": mac},
-                    "addresses": [address],
-                    "routes": [{"to": "default", "via": gateway}],
-                    "nameservers": {"addresses": dns},
-                }
-            },
+def network_config(
+    *, mac: str, address: str, gateway: str, dns: list[str], private: tuple[str, str] | None = None
+) -> str:
+    """private: MAC and address of the NIC on the project's private network (no gateway, no DNS)."""
+    ethernets: dict = {
+        "lan": {
+            "match": {"macaddress": mac},
+            "addresses": [address],
+            "routes": [{"to": "default", "via": gateway}],
+            "nameservers": {"addresses": dns},
         }
-    )
+    }
+    if private:
+        ethernets["private0"] = {
+            "match": {"macaddress": private[0]},
+            "set-name": "private0",
+            "addresses": [private[1]],
+            "link-local": [],  # only the static address; no IPv6 link-local
+            "optional": True,
+        }
+    return json.dumps({"version": 2, "ethernets": ethernets})
 
 
 def write_seed(path: str, files: dict[str, str]) -> None:
